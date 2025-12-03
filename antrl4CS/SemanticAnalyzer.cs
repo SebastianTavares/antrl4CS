@@ -22,6 +22,7 @@ namespace antrl4CS
         // Entry tracking
         private ClassSymbol? _entryClass;
         private FunctionSymbol? _entryMethod;
+        private int _currentFunctionGivesCount = 0;
 
         // Numeric ranking
         private static readonly Dictionary<string, int> NumericRank = new()
@@ -248,10 +249,12 @@ namespace antrl4CS
 
                 // analyze body statements
                 AnalyzeStatements(astMethod.Body);
+                if (_currentFunctionGivesCount == 0) throw new CompilerException($"function '{_currentFunction.Name}' does not return anything.");
 
                 // restore
                 _currentFunction = null;
                 _currentScope = clsSym.ClassScope;
+                _currentFunctionGivesCount = 0;
             }
 
             _currentScope = _globalScope;
@@ -303,6 +306,7 @@ namespace antrl4CS
 
                 case ReturnNode ret:
                     AnalyzeReturn(ret);
+                    _currentFunctionGivesCount++;
                     break;
 
                 case StatementNode st when st.Kind == "call" && st.Payload is CallNode call:
@@ -505,7 +509,7 @@ namespace antrl4CS
             }
 
             return sym.ReturnType;
-        }    
+        }
 
         // Expression analysis returns a TypeInfo describing expression type
         private TypeInfo AnalyzeExpression(AstNode expr)
