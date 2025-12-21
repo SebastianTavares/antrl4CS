@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using antrl4CS.Node;
@@ -511,6 +511,70 @@ namespace antrl4CS
             return sym.ReturnType;
         }
 
+        private TypeInfo AnalyzeCallInExp(CallNode call)
+        {
+            // built-in handling by name
+            if (call.IsBuiltIn)
+            {
+                var name = call.FunctionName;
+                switch (name)
+                {
+                    case "len":
+                        if (call.Arguments.Count != 1) throw new CompilerException("len() expects 1 argument.");
+                        var argType = AnalyzeExpression(call.Arguments[0]);
+                        if (!argType.IsArray) throw new CompilerException("len() expects an array argument.");
+                        return new TypeInfo { BaseName = "i" };
+
+                    case "convertToInt":
+                        if (call.Arguments.Count != 1) throw new CompilerException("convertToInt() expects 1 argument.");
+                        return new TypeInfo { BaseName = "i" };
+
+                    case "convertToFloat":
+                        if (call.Arguments.Count != 1) throw new CompilerException("convertToFloat() expects 1 argument.");
+                        return new TypeInfo { BaseName = "f" };
+
+                    case "convertToBool":
+                        if (call.Arguments.Count != 1) throw new CompilerException("convertToBool() expects 1 argument.");
+                        return new TypeInfo { BaseName = "b" };
+
+                    default:
+                        // unknown built-in (treat as any)
+                        return new TypeInfo { BaseName = "any" };
+                }
+            }
+
+            // user-defined function: try lookup in scope (local -> class -> global)
+            var sym = ResolveFunctionInExp(call.FunctionName);
+            switch(sym)
+            {
+                case ClassSymbol cs:
+                    return new TypeInfo { BaseName = cs.Name };
+
+                case FunctionSymbol fs:
+                    if (fs == null)
+                        throw new CompilerException($"function '{call.FunctionName}' not found.");
+
+                    // check arity
+                    if (fs.Parameters.Count != call.Arguments.Count)
+                        throw new CompilerException($"function '{call.FunctionName}' expects {fs.Parameters.Count} arguments but got {call.Arguments.Count}.");
+
+                    // check param types
+                    for (int i = 0; i < call.Arguments.Count; i++)
+                    {
+                        var argType = AnalyzeExpression(call.Arguments[i]);
+                        var paramType = fs.Parameters[i].Type;
+                        if (!AreTypesCompatible(paramType, argType))
+                            throw new CompilerException($"argument {i + 1} of function '{call.FunctionName}' expects '{TypeToString(paramType)}' but got '{TypeToString(argType)}'.");
+                    }
+                    return fs.ReturnType;
+
+                default:
+                    // unknown built-in (treat as any)
+                    return new TypeInfo { BaseName = "any" };
+            }
+            
+        }
+
         // Expression analysis returns a TypeInfo describing expression type
         private TypeInfo AnalyzeExpression(AstNode expr)
         {
@@ -520,9 +584,6 @@ namespace antrl4CS
                     {
                         var vsym = ResolveVariableOrField(id.Name);
                         if (vsym != null) return vsym.Type;
-                        // maybe a class name (type)
-                        var cs = _globalScope.Lookup(id.Name) as ClassSymbol;
-                        if (cs != null) return new TypeInfo { BaseName = cs.Name };
                         throw new CompilerException($"identifier '{id.Name}' not found.");
                     }
 
@@ -597,7 +658,7 @@ namespace antrl4CS
                     }
 
                 case CallNode call:
-                    return AnalyzeCall(call);
+                    return AnalyzeCallInExp(call);
 
                 case BinaryExpressionNode b:
                     {
@@ -692,6 +753,24 @@ namespace antrl4CS
             // check global scope
             var g = _globalScope.Lookup(name);
             if (g is FunctionSymbol gfs) return gfs;
+
+            return null;
+        }
+
+        private Symbol? ResolveFunctionInExp(string name)
+        {
+            // check current scope
+            var s = _currentScope.Lookup(name);
+            if (s is FunctionSymbol fs) return fs;
+
+            // check class methods if inside class
+            if (_currentClass != null && _currentClass.Methods.TryGetValue(name, out var meth))
+                return meth;
+
+            // check global scope
+            var g = _globalScope.Lookup(name);
+            if (g is FunctionSymbol gfs) return gfs;
+            if (g is ClassSymbol gcs) return gcs;
 
             return null;
         }
