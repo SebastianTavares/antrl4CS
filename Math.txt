@@ -1,0 +1,6 @@
+object Math {
+    func NumOne():i {
+
+        gives 1;
+    }
+}
