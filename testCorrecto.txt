@@ -7,6 +7,8 @@ object Program {
 
         set x = x + 1;
 
+        declare p:Math;
+
         gives x;
     }
 }

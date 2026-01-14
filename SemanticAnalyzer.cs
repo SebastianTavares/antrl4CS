@@ -40,11 +40,28 @@ namespace antrl4CS
         // -------------------------
         // Public API
         // -------------------------
-        public void Analyze(ProgramNode program)
+        public void Analyze(ProgramNode program, List<ProgramNode> depes)
         {
             if (program == null) throw new ArgumentNullException(nameof(program));
 
             // 1) Register classes in global scope
+
+            foreach(ProgramNode node in depes)
+            {
+                foreach (var cls in node.ClassNodes)
+                {
+                    if (_globalScope.Lookup(cls.Name) != null)
+                        throw new CompilerException($"Class '{cls.Name}' is already defined.");
+
+                    var cs = new ClassSymbol
+                    {
+                        Name = cls.Name,
+                        ClassScope = new SymbolTable(_globalScope)
+                    };
+                    _globalScope.Add(cs);
+                }
+            }
+
             foreach (var cls in program.ClassNodes)
             {
                 if (_globalScope.Lookup(cls.Name) != null)
@@ -59,10 +76,59 @@ namespace antrl4CS
             }
 
             // 2) Register class members (fields and method signatures)
-            foreach (var cls in program.ClassNodes)
-                RegisterClassMembers(cls);
+            foreach (ProgramNode node in depes)
+            {
+                foreach (var cls in node.ClassNodes)
+                {
+                    RegisterClassMembers(cls);
+                }
+            }
 
-            // 3) Analyze bodies (functions)
+            foreach (var cls in program.ClassNodes)
+            {
+                RegisterClassMembers(cls);
+            }
+
+            // 3) Analyze imports (use calls)
+            foreach (ProgramNode node in depes)
+            {
+                foreach (var us in node.UseNodes)
+                {
+                    if (_globalScope.Lookup(us.ClassName) == null)
+                        throw new CompilerException($"Imported class '{us.ClassName}' was not found.");
+
+                    foreach (ProgramNode node2 in depes)
+                    {
+                        foreach (var cls in node2.ClassNodes)
+                        {
+                            if (us.ClassName == cls.Name)
+                                throw new CompilerException($"Class '{us.ClassName}' imported itself in the same file.");
+                        }
+                    }
+                }
+            }
+
+            foreach (var us in program.UseNodes)
+            {
+                if (_globalScope.Lookup(us.ClassName) == null)
+                    throw new CompilerException($"Imported class '{us.ClassName}' was not found.");
+
+                foreach (var cls in program.ClassNodes)
+                {
+                    if (us.ClassName == cls.Name)
+                        throw new CompilerException($"Class '{us.ClassName}' imported itself in the same file.");
+                }
+            }
+
+            // 4) Analyze bodies (functions)
+            foreach (ProgramNode node in depes)
+            {
+                foreach (var cls in node.ClassNodes)
+                {
+                    AnalyzeClass(cls);
+                }
+            }
+
             foreach (var cls in program.ClassNodes)
                 AnalyzeClass(cls);
 
